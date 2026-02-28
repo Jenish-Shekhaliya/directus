@@ -6,6 +6,7 @@ import knex from 'knex';
 import { createTracker, MockClient } from 'knex-mock-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateRemainingAdminUsers } from '../permissions/modules/validate-remaining-admin/validate-remaining-admin-users.js';
+import * as jwtUtils from '../utils/jwt.js';
 import { ItemsService, MailService, UsersService } from './index.js';
 
 vi.mock('../../src/database/index', () => ({
@@ -391,6 +392,62 @@ describe('Integration Tests', () => {
 
 				expect(superUpdateManySpy.mock.lastCall![0]).toEqual([mockUser.id]);
 				expect(superUpdateManySpy.mock.lastCall![1]).toEqual({ role: 'invite-role' });
+			});
+		});
+
+		describe('acceptInvite', () => {
+			it('should throw clear error when invite token belongs to active user', async () => {
+				vi.spyOn(jwtUtils, 'verifyJWT').mockReturnValue({
+					email: 'user@example.com',
+					scope: 'invite',
+				});
+
+				vi.spyOn(UsersService.prototype as any, 'getUserByEmail').mockResolvedValueOnce({
+					id: 'user-id-18',
+					role: 'invite-role',
+					status: 'active',
+					password: 'hash',
+					email: 'user@example.com',
+				});
+
+				try {
+					await service.acceptInvite('token', 'StrongPassw0rd!');
+					throw new Error('Expected acceptInvite to throw');
+				} catch (error: any) {
+					expect(error).toBeInstanceOf(InvalidPayloadError);
+
+					expect(error.message).toBe(
+						"Invalid payload. Email address user@example.com hasn't been invited or is already active.",
+					);
+
+					expect(error.extensions).toMatchObject({
+						reason: "Email address user@example.com hasn't been invited or is already active",
+					});
+				}
+			});
+
+			it('should throw clear error when invite token email is unknown', async () => {
+				vi.spyOn(jwtUtils, 'verifyJWT').mockReturnValue({
+					email: 'missing@example.com',
+					scope: 'invite',
+				});
+
+				vi.spyOn(UsersService.prototype as any, 'getUserByEmail').mockResolvedValueOnce(undefined);
+
+				try {
+					await service.acceptInvite('token', 'StrongPassw0rd!');
+					throw new Error('Expected acceptInvite to throw');
+				} catch (error: any) {
+					expect(error).toBeInstanceOf(InvalidPayloadError);
+
+					expect(error.message).toBe(
+						"Invalid payload. Email address missing@example.com hasn't been invited or is already active.",
+					);
+
+					expect(error.extensions).toMatchObject({
+						reason: "Email address missing@example.com hasn't been invited or is already active",
+					});
+				}
 			});
 		});
 	});
